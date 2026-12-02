@@ -200,6 +200,41 @@ function clear() {
   error.value = ''
 }
 
+const generatingDescription = ref(false)
+const generateDescriptionError = ref('')
+
+// Placeholder: todavia no existe el endpoint que genere la descripcion.
+// Cuando exista, aqui se debe pedir la descripcion sugerida al servidor
+// a partir del titulo.
+async function generateDescription() {
+  generatingDescription.value = true
+  generateDescriptionError.value = ''
+
+  try {
+    const res = await fetch(`${API}/v1/articles/generate-description`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token.value}`,
+      },
+      body: JSON.stringify({ title: title.value }),
+    })
+
+    if (!res.ok) {
+      const message = await res.text()
+      generateDescriptionError.value = `La API respondio ${res.status} ${message}`
+      return
+    }
+
+    const data = await res.json()
+    content.value = data.content ?? data.description
+  } catch (e) {
+    generateDescriptionError.value = 'No se pudo contactar la API'
+  } finally {
+    generatingDescription.value = false
+  }
+}
+
 const showOfferModal = ref(false)
 const offerPrice = ref('')
 const offerMessage = ref('')
@@ -281,7 +316,19 @@ async function submitOffer() {
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-slate-700">Descripcion</label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="block text-sm font-medium text-slate-700">Descripcion</label>
+              <button
+                v-if="role === 'BUYER'"
+                type="button"
+                :disabled="!title.trim() || hasOffers || generatingDescription"
+                class="shrink-0 rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-600
+                       border border-slate-200 transition hover:bg-slate-50 disabled:opacity-50"
+                @click="generateDescription"
+              >
+                {{ generatingDescription ? 'Generando...' : 'Generar descripcion' }}
+              </button>
+            </div>
             <textarea
               v-model="content"
               rows="4"
@@ -290,6 +337,12 @@ async function submitOffer() {
                      focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900
                      disabled:bg-slate-100 disabled:text-slate-500"
             ></textarea>
+            <p
+              v-if="generateDescriptionError"
+              class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+            >
+              {{ generateDescriptionError }}
+            </p>
           </div>
 
           <div>
