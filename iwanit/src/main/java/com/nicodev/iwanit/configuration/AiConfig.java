@@ -11,7 +11,7 @@ public class AiConfig {
   ChatClient chatClient(ChatClient.Builder builder) {
     return builder
         .defaultSystem("""
-            Eres un asistente útil para una demo de Spring AI.
+            Eres un asistente útil para una marketplace de Spring AI.
             Responde siempre en español, de forma clara y concisa.
             """)
         // Registra en DEBUG cada petición/respuesta (ver application.yml)

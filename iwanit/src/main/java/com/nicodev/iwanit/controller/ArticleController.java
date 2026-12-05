@@ -77,4 +77,11 @@ public class ArticleController {
     return ResponseEntity.noContent().build();
   }
 
+  @PostMapping("/suggest-desc")
+  public ResponseEntity<String> suggestDescription(@RequestBody String title) {
+    return ResponseEntity.ok(
+        this.articleService
+            .suggestArticleDescriptionByTitle(title));
+  }
+
 }

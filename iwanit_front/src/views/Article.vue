@@ -203,21 +203,21 @@ function clear() {
 const generatingDescription = ref(false)
 const generateDescriptionError = ref('')
 
-// Placeholder: todavia no existe el endpoint que genere la descripcion.
-// Cuando exista, aqui se debe pedir la descripcion sugerida al servidor
-// a partir del titulo.
+// Pide al servidor una descripcion sugerida (generada con IA) a partir del
+// titulo. El endpoint recibe el titulo como texto plano (@RequestBody String)
+// y devuelve la descripcion tambien como texto plano.
 async function generateDescription() {
   generatingDescription.value = true
   generateDescriptionError.value = ''
 
   try {
-    const res = await fetch(`${API}/v1/articles/generate-description`, {
+    const res = await fetch(`${API}/v1/articles/suggest-desc`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': 'text/plain',
         Authorization: `Bearer ${token.value}`,
       },
-      body: JSON.stringify({ title: title.value }),
+      body: title.value.trim(),
     })
 
     if (!res.ok) {
@@ -226,8 +226,7 @@ async function generateDescription() {
       return
     }
 
-    const data = await res.json()
-    content.value = data.content ?? data.description
+    content.value = (await res.text()).trim()
   } catch (e) {
     generateDescriptionError.value = 'No se pudo contactar la API'
   } finally {
