@@ -24,6 +24,41 @@ import {
 
 const API = '/api'
 
+const EUROPEAN_COUNTRIES = [
+  'Alemania',
+  'Austria',
+  'Belgica',
+  'Bulgaria',
+  'Chipre',
+  'Croacia',
+  'Dinamarca',
+  'Eslovaquia',
+  'Eslovenia',
+  'Espana',
+  'Estonia',
+  'Finlandia',
+  'Francia',
+  'Grecia',
+  'Hungria',
+  'Irlanda',
+  'Islandia',
+  'Italia',
+  'Letonia',
+  'Liechtenstein',
+  'Lituania',
+  'Luxemburgo',
+  'Malta',
+  'Noruega',
+  'Paises Bajos',
+  'Polonia',
+  'Portugal',
+  'Reino Unido',
+  'Republica Checa',
+  'Rumania',
+  'Suecia',
+  'Suiza',
+]
+
 const name = ref(savedName.value ?? '')
 const email = ref(savedEmail.value ?? '')
 const phoneNumber = ref(savedPhoneNumber.value ?? '')
@@ -175,8 +210,22 @@ function clear() {
           <template v-if="role === 'BUYER'">
             <div>
               <label class="block text-sm font-medium text-slate-700">Pais</label>
-              <input
+              <select
                 v-model="country"
+                class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm
+                       focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+              >
+                <option value="" disabled>Selecciona un pais</option>
+                <option v-for="option in EUROPEAN_COUNTRIES" :key="option" :value="option">
+                  {{ option }}
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-slate-700">Direccion</label>
+              <input
+                v-model="address"
                 type="text"
                 class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm
                        focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
@@ -187,16 +236,6 @@ function clear() {
               <label class="block text-sm font-medium text-slate-700">Codigo postal</label>
               <input
                 v-model="cp"
-                type="text"
-                class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm
-                       focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-              />
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium text-slate-700">Direccion</label>
-              <input
-                v-model="address"
                 type="text"
                 class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm
                        focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"

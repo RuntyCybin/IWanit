@@ -21,4 +21,6 @@ public interface ArticleService {
   List<ArticleResponseDto> getAllArticles();
 
   List<ArticleWithOffersCountDto> getAllArticlesWithCountByBuyerId();
+
+  String suggestArticleDescriptionByTitle(String title);
 }
