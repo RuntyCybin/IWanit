@@ -1,8 +1,10 @@
 package com.nicodev.iwanit.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -25,17 +27,24 @@ import com.nicodev.iwanit.repository.OfferRepository;
 import com.nicodev.iwanit.security.AuthenticatedUser;
 
 import jakarta.transaction.Transactional;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class ArticleServiceImpl implements ArticleService {
+
+  @Value("classpath:/prompts/description.st")
+  private Resource descripcionPrompt;
 
   private final ArticleRepository articleRepository;
   private final BuyerRepository buyerRepository;
   private final OfferRepository offerRepository;
   private final ArticleMapper articleMapper;
   private final AuthenticatedUser authenticatedUser;
+  private final ChatClient chatClient;
 
   @Override
   @Transactional
@@ -143,6 +152,21 @@ public class ArticleServiceImpl implements ArticleService {
   public List<ArticleWithOffersCountDto> getAllArticlesWithCountByBuyerId() {
 
     return this.articleRepository.findAllByBuyerIdWithOffersCount(StatusOffer.PENDING);
+  }
+
+  @Override
+  public String suggestArticleDescriptionByTitle(String title) {
+    return chatClient.prompt()
+        .user(u -> u.text(descripcionPrompt)
+            .params(Map.of(
+                "titulo",
+                title,
+                "tono",
+                "cercano",
+                "max",
+                50)))
+        .call()
+        .content();
   }
 
 }
