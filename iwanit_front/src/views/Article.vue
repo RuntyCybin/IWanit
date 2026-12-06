@@ -321,21 +321,43 @@ async function submitOffer() {
                 v-if="role === 'BUYER'"
                 type="button"
                 :disabled="!title.trim() || hasOffers || generatingDescription"
-                class="shrink-0 rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-600
-                       border border-slate-200 transition hover:bg-slate-50 disabled:opacity-50"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-2 py-1
+                       text-xs font-medium text-slate-600 border border-slate-200 transition
+                       hover:bg-slate-50 disabled:opacity-50"
                 @click="generateDescription"
               >
-                {{ generatingDescription ? 'Generando...' : 'Generar descripcion' }}
+                <svg
+                  v-if="generatingDescription"
+                  class="h-3 w-3 animate-spin text-slate-400"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                >
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                {{ generatingDescription ? 'Generando...' : 'Regenerar descripcion' }}
               </button>
             </div>
-            <textarea
-              v-model="content"
-              rows="4"
-              :disabled="role !== 'BUYER' || hasOffers"
-              class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm
-                     focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900
-                     disabled:bg-slate-100 disabled:text-slate-500"
-            ></textarea>
+            <div class="relative mt-1">
+              <textarea
+                v-model="content"
+                rows="4"
+                :disabled="role !== 'BUYER' || hasOffers || generatingDescription"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm transition-opacity
+                       focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900
+                       disabled:bg-slate-100 disabled:text-slate-500"
+                :class="{ 'opacity-0': generatingDescription }"
+              ></textarea>
+
+              <div
+                v-if="generatingDescription"
+                class="absolute inset-0 flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+              >
+                <div class="h-3 w-5/6 animate-pulse rounded bg-slate-200"></div>
+                <div class="h-3 w-full animate-pulse rounded bg-slate-200" style="animation-delay: 0.15s"></div>
+                <div class="h-3 w-4/6 animate-pulse rounded bg-slate-200" style="animation-delay: 0.3s"></div>
+              </div>
+            </div>
             <p
               v-if="generateDescriptionError"
               class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"

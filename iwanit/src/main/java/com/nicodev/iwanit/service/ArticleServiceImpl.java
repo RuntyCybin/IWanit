@@ -27,16 +27,16 @@ import com.nicodev.iwanit.repository.OfferRepository;
 import com.nicodev.iwanit.security.AuthenticatedUser;
 
 import jakarta.transaction.Transactional;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class ArticleServiceImpl implements ArticleService {
 
-  @Value("classpath:/prompts/descripcion.st")
+  @Value("classpath:/prompts/description.st")
   private Resource descripcionPrompt;
 
   private final ArticleRepository articleRepository;
@@ -159,12 +159,12 @@ public class ArticleServiceImpl implements ArticleService {
     return chatClient.prompt()
         .user(u -> u.text(descripcionPrompt)
             .params(Map.of(
-              "titulo", 
-              title, 
-              "tono", 
-              "cercano", 
-              "max", 
-              50)))
+                "titulo",
+                title,
+                "tono",
+                "cercano",
+                "max",
+                50)))
         .call()
         .content();
   }
