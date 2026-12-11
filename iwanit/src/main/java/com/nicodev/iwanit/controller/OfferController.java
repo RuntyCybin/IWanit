@@ -62,7 +62,8 @@ public class OfferController {
   }
 
   /**
-   * Endpoint to get all offers for a specific article.
+   * Endpoint to get all offers for a specific article in the view of the article
+   * as a buyer
    */
   @GetMapping("/article/{articleId}")
   public ResponseEntity<List<OfferResponseDto>> getOffersByArticleId(@PathVariable Long articleId) {
