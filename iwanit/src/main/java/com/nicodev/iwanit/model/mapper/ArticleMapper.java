@@ -1,5 +1,7 @@
 package com.nicodev.iwanit.model.mapper;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 import com.nicodev.iwanit.model.Article;
@@ -36,7 +38,8 @@ public class ArticleMapper {
                 offer.getDescription(),
                 offer.getPrice(),
                 article.getId(),
-                offer.getSeller().getId()))
+                offer.getSeller().getId(),
+                List.copyOf(offer.getImages())))
             .toList());
   }
 

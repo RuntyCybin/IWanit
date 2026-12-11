@@ -16,6 +16,13 @@ public class GlobalExceptionHandler {
 
   Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+  @ExceptionHandler(ImageSizeTooLargeException.class)
+  public ResponseEntity<String> handleImageSizeTooLargeException(ImageSizeTooLargeException ex) {
+    return ResponseEntity
+        .status(HttpStatus.BAD_REQUEST)
+        .body(ex.getMessage());
+  }
+
   /**
    * Handles UserNotFoundByNameException and returns a 404 Not Found response.
    * Exception is thrown when a user is not found by their username.

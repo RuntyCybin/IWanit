@@ -114,6 +114,16 @@ async function acceptOffer(offer) {
   }
 }
 
+const viewingImage = ref(null)
+
+function openImage(image) {
+  viewingImage.value = image
+}
+
+function closeImage() {
+  viewingImage.value = null
+}
+
 const deletingOfferId = ref(null)
 const deleteOfferError = ref('')
 
@@ -244,11 +254,61 @@ function makeOffer() {
   showOfferModal.value = true
 }
 
+// Cada hueco guarda la imagen como data URL base64 (el mismo formato que
+// FileReader.readAsDataURL produce y que el backend acepta en
+// OfferRequestDto.images), asi que sirve a la vez de preview y de payload.
+const MAX_OFFER_IMAGES = 4
+// Mismo limite que OfferRequestDto.MAX_IMAGE_BYTES en el backend
+const MAX_OFFER_IMAGE_BYTES = 900 * 1024
+const offerImages = ref(Array(MAX_OFFER_IMAGES).fill(null))
+const offerImageInputs = ref([])
+const offerImageError = ref('')
+
+function setOfferImageInput(el, index) {
+  offerImageInputs.value[index] = el
+}
+
+function pickOfferImage(index) {
+  offerImageInputs.value[index]?.click()
+}
+
+function onOfferImageChange(event, index) {
+  const file = event.target.files?.[0]
+  if (!file) return
+
+  if (file.size > MAX_OFFER_IMAGE_BYTES) {
+    offerImageError.value = `"${file.name}" pesa mas de 900 KB`
+    event.target.value = ''
+    return
+  }
+  offerImageError.value = ''
+
+  const reader = new FileReader()
+  reader.onload = () => {
+    offerImages.value[index] = reader.result
+  }
+  reader.readAsDataURL(file)
+}
+
+function removeOfferImage(index) {
+  offerImages.value[index] = null
+
+  if (offerImageInputs.value[index]) {
+    offerImageInputs.value[index].value = ''
+  }
+}
+
+function clearOfferImages() {
+  offerImages.value = Array(MAX_OFFER_IMAGES).fill(null)
+  offerImageError.value = ''
+}
+
 function closeOfferModal() {
   showOfferModal.value = false
   offerPrice.value = ''
   offerMessage.value = ''
   offerError.value = ''
+  clearOfferImages()
 }
 
 async function submitOffer() {
@@ -261,6 +321,7 @@ async function submitOffer() {
     price: Number(offerPrice.value),
     articleId: Number(props.id),
     sellerId: Number(sellerId.value),
+    images: offerImages.value.filter((image) => image),
   }
 
   try {
@@ -446,6 +507,19 @@ async function submitOffer() {
               <div>
                 <h3 class="text-base font-medium text-slate-900">{{ offer.name }}</h3>
                 <p class="mt-1 text-sm text-slate-500">{{ offer.description }}</p>
+
+                <div v-if="offer.images?.length" class="mt-2 flex gap-2">
+                  <button
+                    v-for="(image, index) in offer.images"
+                    :key="index"
+                    type="button"
+                    class="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200
+                           transition hover:opacity-80"
+                    @click="openImage(image)"
+                  >
+                    <img :src="image" alt="" class="h-full w-full object-cover" />
+                  </button>
+                </div>
               </div>
 
               <div class="flex shrink-0 items-center gap-3">
@@ -520,6 +594,50 @@ async function submitOffer() {
             ></textarea>
           </div>
 
+          <div>
+            <label class="block text-sm font-medium text-slate-700">Imagenes (opcional)</label>
+            <div class="mt-1 grid grid-cols-4 gap-2">
+              <div v-for="(preview, index) in offerImages" :key="index" class="relative">
+                <input
+                  :ref="(el) => setOfferImageInput(el, index)"
+                  type="file"
+                  accept="image/*"
+                  class="hidden"
+                  @change="onOfferImageChange($event, index)"
+                />
+
+                <button
+                  v-if="!preview"
+                  type="button"
+                  class="flex h-16 w-full items-center justify-center rounded-lg border
+                         border-dashed border-slate-300 text-slate-400 transition
+                         hover:border-slate-400 hover:text-slate-500"
+                  @click="pickOfferImage(index)"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
+                    <path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5a1 1 0 0 1 1-1Z" />
+                  </svg>
+                </button>
+
+                <div v-else class="relative h-16 w-full overflow-hidden rounded-lg border border-slate-200">
+                  <img :src="preview" alt="" class="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    class="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center
+                           rounded-full bg-slate-900/70 text-white transition hover:bg-slate-900"
+                    @click="removeOfferImage(index)"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-3 w-3">
+                      <path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6Z" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">Maximo {{ MAX_OFFER_IMAGES }} imagenes de 900 KB cada una.</p>
+            <p v-if="offerImageError" class="mt-1 text-xs text-red-600">{{ offerImageError }}</p>
+          </div>
+
           <div class="flex gap-2">
             <button
               type="submit"
@@ -544,6 +662,24 @@ async function submitOffer() {
           </p>
         </form>
       </div>
+    </div>
+
+    <div
+      v-if="viewingImage"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4"
+      @click.self="closeImage"
+    >
+      <img :src="viewingImage" alt="" class="max-h-full max-w-full rounded-lg object-contain" />
+      <button
+        type="button"
+        class="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full
+               bg-white/90 text-slate-700 transition hover:bg-white"
+        @click="closeImage"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
+          <path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6Z" />
+        </svg>
+      </button>
     </div>
   </div>
 </template>

@@ -1,10 +1,14 @@
 package com.nicodev.iwanit.model;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.hibernate.annotations.ColumnDefault;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -13,6 +17,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
 @Entity
@@ -42,6 +47,13 @@ public class Offer {
   @ManyToOne
   @JoinColumn(name = "seller_id", nullable = false)
   private Seller seller;
+
+  // Base64 encoded images, kept in upload order
+  @ElementCollection
+  @CollectionTable(name = "offer_images", joinColumns = @JoinColumn(name = "offer_id"))
+  @OrderColumn(name = "position")
+  @Column(name = "image", nullable = false, columnDefinition = "TEXT")
+  private List<String> images = new ArrayList<>();
 
   public Offer() {
   }
@@ -107,5 +119,13 @@ public class Offer {
 
   public void setStatus(StatusOffer status) {
     this.status = status;
+  }
+
+  public List<String> getImages() {
+    return images;
+  }
+
+  public void setImages(List<String> images) {
+    this.images = images;
   }
 }

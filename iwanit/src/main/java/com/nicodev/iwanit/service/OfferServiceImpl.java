@@ -103,14 +103,15 @@ public class OfferServiceImpl implements OfferService {
       throw new OfferNotPendingException(id);
     }
 
-    Article article = offer.getArticle();
-    Seller seller = offer.getSeller();
-
     offer.setName(offerRequestDto.name());
     offer.setDescription(offerRequestDto.description());
     offer.setPrice(offerRequestDto.price());
-    offer.setArticle(article);
-    offer.setSeller(seller);
+    // Without images in the request the current ones are kept, an empty list
+    // removes them. The managed collection is updated in place for Hibernate
+    if (offerRequestDto.images() != null) {
+      offer.getImages().clear();
+      offer.getImages().addAll(offerRequestDto.images());
+    }
 
     Offer savedOffer = offerRepository.save(offer);
     return offerMapper.mapOfferToResponseDto(savedOffer);
