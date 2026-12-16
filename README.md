@@ -112,3 +112,8 @@ must never be committed; `.env.example` lists every variable with safe placehold
   variables from `.env` are not loaded automatically. Add them to the IDE run configuration or
   export them in the terminal before starting the backend. For now nothing breaks without them,
   because no code uses these properties yet.
+- `STRIPE_PUBLIC_KEY` is also passed to the frontend image as the `VITE_STRIPE_PUBLIC_KEY` build
+  arg, since Vite inlines `VITE_*` vars into the bundle at build time rather than reading them at
+  runtime. Changing it requires rebuilding the `front` image (`docker compose up --build front`).
+- If you run the frontend outside Docker (`npm run dev`), add `VITE_STRIPE_PUBLIC_KEY=pk_test_...`
+  to a `.env` file inside `iwanit_front/` (ignored by git); Vite picks it up automatically.

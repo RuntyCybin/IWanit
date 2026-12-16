@@ -1,8 +1,15 @@
 <script setup>
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { loadStripe } from '@stripe/stripe-js'
 import NavBar from '../components/NavBar.vue'
 import { role, token, buyerId, sellerId } from '../auth'
+
+// Clave publicable de Stripe (segura para el frontend). Se lee de
+// VITE_STRIPE_PUBLIC_KEY, definida en un .env local dentro de iwanit_front
+// (Vite la inyecta en build time); usar la clave pk_test_... del sandbox.
+const STRIPE_PUBLISHABLE_KEY = import.meta.env.VITE_STRIPE_PUBLIC_KEY
+const stripePromise = loadStripe(STRIPE_PUBLISHABLE_KEY)
 
 const props = defineProps({
   offerId: { type: String, required: true },
@@ -52,7 +59,10 @@ async function fetchBuyer() {
   }
 }
 
-onMounted(fetchBuyer)
+onMounted(async () => {
+  await fetchBuyer()
+  await handleStripeRedirectResult()
+})
 
 const paymentMethods = [
   //{ value: 'CREDIT_CARD', label: 'Tarjeta de credito/debito' },
@@ -73,6 +83,81 @@ const shippingMethod = ref('')
 
 const confirmLoading = ref(false)
 const confirmError = ref('')
+
+const clientSecret = ref('')
+const stripeElements = ref(null)
+const paymentElementContainer = ref(null)
+const paymentElementReady = ref(false)
+const payingWithStripe = ref(false)
+const stripePaymentError = ref('')
+
+// Monta el Payment Element de Stripe una vez tenemos el clientSecret del
+// PaymentIntent creado por el backend.
+async function mountPaymentElement() {
+  await nextTick()
+  if (!clientSecret.value || !paymentElementContainer.value) return
+
+  const stripe = await stripePromise
+  if (!stripe) {
+    confirmError.value = 'No se pudo cargar Stripe.js'
+    return
+  }
+
+  stripeElements.value = stripe.elements({ clientSecret: clientSecret.value })
+  stripeElements.value.create('payment').mount(paymentElementContainer.value)
+  paymentElementReady.value = true
+}
+
+const stripeRedirectError = ref('')
+
+// Si Stripe necesito redirigir fuera de la SPA (3D Secure sin modal, o un
+// metodo que lo exige), vuelve aqui con el resultado en la query de
+// return_url. El webhook actualiza el pago en el backend, pero no avisa al
+// usuario, asi que el front tiene que comprobar el estado al volver.
+async function handleStripeRedirectResult() {
+  const redirectClientSecret = route.query.payment_intent_client_secret
+  if (!redirectClientSecret) return
+
+  const stripe = await stripePromise
+  if (!stripe) return
+
+  const { paymentIntent } = await stripe.retrievePaymentIntent(redirectClientSecret)
+
+  if (paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'processing') {
+    router.push({ name: 'home' })
+    return
+  }
+
+  stripeRedirectError.value = 'El pago no se pudo completar. Intentalo de nuevo.'
+}
+
+async function payWithStripe() {
+  if (!stripeElements.value) return
+
+  payingWithStripe.value = true
+  stripePaymentError.value = ''
+
+  const stripe = await stripePromise
+
+  // redirect: 'if_required' evita salir de la SPA cuando el pago se puede
+  // confirmar sin pasos adicionales (p. ej. 3D Secure). El estado final del
+  // pago y del articulo los actualiza el webhook de /v1/payments/webhook.
+  const { error } = await stripe.confirmPayment({
+    elements: stripeElements.value,
+    confirmParams: {
+      return_url: window.location.href,
+    },
+    redirect: 'if_required',
+  })
+
+  if (error) {
+    stripePaymentError.value = error.message
+    payingWithStripe.value = false
+    return
+  }
+
+  router.push({ name: 'home' })
+}
 
 // Mapea los valores locales del formulario al enum PaymentMethod del
 // backend. PAYPAL no entra aca: sigue su propio flujo con el boton del SDK.
@@ -117,7 +202,10 @@ async function confirm() {
       confirmError.value = `La API respondio ${res.status} ${message}`
       return
     }
-    router.push({ name: 'home' })
+
+    const data = await res.json()
+    clientSecret.value = data.clientSecret
+    await mountPaymentElement()
   } catch (e) {
     confirmError.value = 'No se pudo contactar la API'
   } finally {
@@ -244,6 +332,10 @@ watch(paymentMethod, async (value) => {
             {{ buyerError }}
           </p>
 
+          <p v-if="stripeRedirectError" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            {{ stripeRedirectError }}
+          </p>
+
           <dl v-else class="mt-2 space-y-1 text-sm text-slate-600">
             <div class="flex justify-between gap-4">
               <dt class="text-slate-500">Email</dt>
@@ -286,6 +378,7 @@ watch(paymentMethod, async (value) => {
                   type="radio"
                   name="paymentMethod"
                   :value="method.value"
+                  :disabled="!!clientSecret"
                   required
                   class="h-4 w-4 border-slate-300 text-slate-900 focus:ring-slate-900"
                 />
@@ -308,6 +401,7 @@ watch(paymentMethod, async (value) => {
                   type="radio"
                   name="shippingMethod"
                   :value="method.value"
+                  :disabled="!!clientSecret"
                   required
                   class="h-4 w-4 border-slate-300 text-slate-900 focus:ring-slate-900"
                 />
@@ -328,9 +422,30 @@ watch(paymentMethod, async (value) => {
             <div ref="paypalContainer"></div>
           </div>
 
+          <div v-else-if="clientSecret">
+            <div ref="paymentElementContainer"></div>
+
+            <p
+              v-if="stripePaymentError"
+              class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+            >
+              {{ stripePaymentError }}
+            </p>
+
+            <button
+              type="button"
+              :disabled="payingWithStripe || !paymentElementReady"
+              class="mt-4 w-full rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white
+                     transition hover:bg-slate-800 disabled:opacity-50"
+              @click="payWithStripe"
+            >
+              {{ payingWithStripe ? 'Pagando...' : 'Pagar' }}
+            </button>
+          </div>
+
           <div class="flex gap-2">
             <button
-              v-if="paymentMethod !== 'PAYPAL'"
+              v-if="paymentMethod !== 'PAYPAL' && !clientSecret"
               type="submit"
               :disabled="confirmLoading"
               class="flex-1 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white

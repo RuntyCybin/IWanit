@@ -1,6 +1,7 @@
 package com.nicodev.iwanit.service;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import org.slf4j.Logger;
@@ -12,6 +13,7 @@ import com.nicodev.iwanit.exception.ArticleNotAvailableException;
 import com.nicodev.iwanit.exception.BuyerNotFoundException;
 import com.nicodev.iwanit.exception.OfferNotFoundException;
 import com.nicodev.iwanit.exception.PaymentAlreadyCompletedException;
+import com.nicodev.iwanit.exception.PaymentGatewayException;
 import com.nicodev.iwanit.exception.PaymentNotFoundException;
 import com.nicodev.iwanit.model.Article;
 import com.nicodev.iwanit.model.Buyer;
@@ -30,8 +32,12 @@ import com.nicodev.iwanit.repository.OfferRepository;
 import com.nicodev.iwanit.repository.PaymentRepository;
 import com.nicodev.iwanit.security.AuthenticatedUser;
 import com.nicodev.iwanit.security.StripeWebhookVerifier;
+import com.stripe.StripeClient;
+import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
 import com.stripe.model.PaymentIntent;
+import com.stripe.net.RequestOptions;
+import com.stripe.param.PaymentIntentCreateParams;
 
 import jakarta.transaction.Transactional;
 import lombok.AllArgsConstructor;
@@ -47,6 +53,7 @@ public class PaymentServiceImpl implements PaymentService {
   private final AuthenticatedUser authenticatedUser;
   private final ArticleRepository articleRepository;
   private final StripeWebhookVerifier stripeWebhookVerifier;
+  private final StripeClient stripeClient;
   private final Logger logger = LoggerFactory.getLogger(PaymentServiceImpl.class);
 
   /**
@@ -74,25 +81,44 @@ public class PaymentServiceImpl implements PaymentService {
     if (paymentRepository.existsByOfferIdAndStatus(offer.getId(), StatusPayment.COMPLETED)) {
       throw new PaymentAlreadyCompletedException(offer.getId());
     }
-    // A bought article can only receive retries for the offer that was paid
-    if (article.getStatus() == StatusArticle.BOUGHT && offer.getStatus() != StatusOffer.ACCEPTED) {
+    // The article only becomes BOUGHT once Stripe confirms a payment
+    if (article.getStatus() == StatusArticle.BOUGHT || offer.getStatus() == StatusOffer.REJECTED) {
       throw new ArticleNotAvailableException(article.getId());
     }
 
-    // The article is kept as BOUGHT instead of deleted, payments reference its
-    // offers
-    if (article.getStatus() != StatusArticle.BOUGHT) {
-      article.getOffers().stream()
-          .filter(other -> !other.getId().equals(offer.getId()))
-          .forEach(other -> other.setStatus(StatusOffer.REJECTED));
-      offer.setStatus(StatusOffer.ACCEPTED);
-      article.setStatus(StatusArticle.BOUGHT);
-      offerRepository.saveAll(article.getOffers());
-      articleRepository.save(article);
-    }
-
     Payment payment = paymentRepository.save(new Payment(paymentRequestDto.paymentMethod(), buyer, offer));
-    return paymentMapper.mapPaymentToResponseDto(payment);
+    PaymentIntent paymentIntent = createStripePaymentIntent(payment);
+    payment.setProviderPaymentId(paymentIntent.getId());
+
+    return paymentMapper.mapPaymentToResponseDto(payment, paymentIntent.getClientSecret());
+  }
+
+  /**
+   * Creates the PaymentIntent the buyer confirms from the front end. The result
+   * arrives later through the webhook, matched by its id.
+   */
+  private PaymentIntent createStripePaymentIntent(Payment payment) {
+    PaymentIntentCreateParams params = PaymentIntentCreateParams.builder()
+        // Stripe expects the amount in the smallest currency unit (cents)
+        .setAmount(payment.getAmount().movePointRight(2).longValueExact())
+        .setCurrency(payment.getCurrency().toLowerCase(Locale.ROOT))
+        .putMetadata("paymentId", payment.getId().toString())
+        .putMetadata("offerId", payment.getOffer().getId().toString())
+        // Card, Apple Pay, Google Pay... whatever is enabled in the Stripe dashboard
+        .setAutomaticPaymentMethods(PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
+            .setEnabled(true)
+            .build())
+        .build();
+    // A retried request for the same payment doesn't create a second PaymentIntent
+    RequestOptions options = RequestOptions.builder()
+        .setIdempotencyKey("payment-" + payment.getId())
+        .build();
+
+    try {
+      return stripeClient.v1().paymentIntents().create(params, options);
+    } catch (StripeException e) {
+      throw new PaymentGatewayException("Stripe could not create the payment " + payment.getId(), e);
+    }
   }
 
   @Override
@@ -151,10 +177,36 @@ public class PaymentServiceImpl implements PaymentService {
 
     paymentRepository.findByProviderPaymentId(paymentIntent.getId())
         .ifPresentOrElse(payment -> {
-          if (payment.getStatus() == StatusPayment.PENDING) {
-            payment.setStatus(status);
+          if (payment.getStatus() != StatusPayment.PENDING) {
+            return;
+          }
+          payment.setStatus(status);
+          if (status == StatusPayment.COMPLETED) {
+            markArticleAsBought(payment.getOffer());
           }
         }, () -> logger.warn("No payment found for Stripe PaymentIntent {}", paymentIntent.getId()));
+  }
+
+  /**
+   * The paid offer wins the article and the rest are rejected. The article is
+   * kept as BOUGHT instead of deleted, payments reference its offers.
+   */
+  private void markArticleAsBought(Offer offer) {
+    Article article = offer.getArticle();
+    if (article.getStatus() == StatusArticle.BOUGHT) {
+      // Two offers of the same article paid at the same time, needs a refund
+      logger.error("Article {} was already bought, payment for offer {} must be refunded",
+          article.getId(), offer.getId());
+      return;
+    }
+
+    article.getOffers().stream()
+        .filter(other -> !other.getId().equals(offer.getId()))
+        .forEach(other -> other.setStatus(StatusOffer.REJECTED));
+    offer.setStatus(StatusOffer.ACCEPTED);
+    article.setStatus(StatusArticle.BOUGHT);
+    offerRepository.saveAll(article.getOffers());
+    articleRepository.save(article);
   }
 
 }

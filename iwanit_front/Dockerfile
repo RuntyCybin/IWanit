@@ -6,6 +6,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# Vite inlines VITE_* vars into the bundle at build time, so the publishable
+# key has to arrive as a build arg rather than a runtime environment variable.
+ARG VITE_STRIPE_PUBLIC_KEY
+ENV VITE_STRIPE_PUBLIC_KEY=$VITE_STRIPE_PUBLIC_KEY
+
 # Build the static bundle
 COPY . .
 RUN npm run build

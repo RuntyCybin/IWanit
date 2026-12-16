@@ -45,6 +45,8 @@ services:
     build:
       context: ./iwanit_front
       dockerfile: Dockerfile
+      args:
+        VITE_STRIPE_PUBLIC_KEY: ${STRIPE_PUBLIC_KEY}
     container_name: iwanit-front
     restart: unless-stopped
     depends_on:
