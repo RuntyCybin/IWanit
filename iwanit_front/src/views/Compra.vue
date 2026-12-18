@@ -9,7 +9,11 @@ import { role, token, buyerId, sellerId } from '../auth'
 // VITE_STRIPE_PUBLIC_KEY, definida en un .env local dentro de iwanit_front
 // (Vite la inyecta en build time); usar la clave pk_test_... del sandbox.
 const STRIPE_PUBLISHABLE_KEY = import.meta.env.VITE_STRIPE_PUBLIC_KEY
-const stripePromise = loadStripe(STRIPE_PUBLISHABLE_KEY)
+// Sin clave loadStripe rechaza la promesa; asi se resuelve a null y se
+// muestra un error en vez de romper la pagina
+const stripePromise = STRIPE_PUBLISHABLE_KEY
+  ? loadStripe(STRIPE_PUBLISHABLE_KEY)
+  : Promise.resolve(null)
 
 const props = defineProps({
   offerId: { type: String, required: true },
@@ -65,7 +69,7 @@ onMounted(async () => {
 })
 
 const paymentMethods = [
-  //{ value: 'CREDIT_CARD', label: 'Tarjeta de credito/debito' },
+  { value: 'CARD', label: 'Tarjeta de credito/debito' },
   //{ value: 'BANK_TRANSFER', label: 'Transferencia bancaria' },
   { value: 'PAYPAL', label: 'PayPal' },
   { value: 'APPLE_PAY', label: 'Apple Pay' },
@@ -85,6 +89,11 @@ const confirmLoading = ref(false)
 const confirmError = ref('')
 
 const clientSecret = ref('')
+const paymentAmount = ref(null)
+const paymentCurrency = ref('')
+// 'succeeded' o 'processing' cuando Stripe acepta el pago. El estado final
+// del pago y del articulo lo pone el webhook en el backend
+const paymentResult = ref('')
 const stripeElements = ref(null)
 const paymentElementContainer = ref(null)
 const paymentElementReady = ref(false)
@@ -103,9 +112,32 @@ async function mountPaymentElement() {
     return
   }
 
-  stripeElements.value = stripe.elements({ clientSecret: clientSecret.value })
-  stripeElements.value.create('payment').mount(paymentElementContainer.value)
-  paymentElementReady.value = true
+  stripeElements.value = stripe.elements({
+    clientSecret: clientSecret.value,
+    locale: 'es',
+    appearance: {
+      theme: 'stripe',
+      variables: { colorPrimary: '#0f172a', borderRadius: '8px' },
+    },
+  })
+  const paymentElement = stripeElements.value.create('payment')
+  paymentElement.on('ready', () => {
+    paymentElementReady.value = true
+  })
+  paymentElement.on('loaderror', (event) => {
+    stripePaymentError.value = event.error?.message || 'No se pudo cargar el formulario de pago'
+  })
+  paymentElement.mount(paymentElementContainer.value)
+}
+
+function formatAmount(amount, currency) {
+  if (amount == null) return ''
+  try {
+    return new Intl.NumberFormat('es-ES', { style: 'currency', currency: currency || 'EUR' })
+      .format(amount)
+  } catch {
+    return `${amount} ${currency}`
+  }
 }
 
 const stripeRedirectError = ref('')
@@ -121,14 +153,24 @@ async function handleStripeRedirectResult() {
   const stripe = await stripePromise
   if (!stripe) return
 
+  // Se quitan los parametros de Stripe de la URL para que recargar la
+  // pagina no vuelva a procesar el resultado
+  router.replace({ query: articleId ? { articleId } : {} })
+
   const { paymentIntent } = await stripe.retrievePaymentIntent(redirectClientSecret)
 
   if (paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'processing') {
-    router.push({ name: 'home' })
+    paymentResult.value = paymentIntent.status
     return
   }
 
+  // El mismo PaymentIntent se puede volver a confirmar con otro metodo de
+  // pago, asi no se crea un pago nuevo en el backend
   stripeRedirectError.value = 'El pago no se pudo completar. Intentalo de nuevo.'
+  clientSecret.value = redirectClientSecret
+  paymentAmount.value = paymentIntent ? paymentIntent.amount / 100 : null
+  paymentCurrency.value = paymentIntent?.currency?.toUpperCase() || ''
+  await mountPaymentElement()
 }
 
 async function payWithStripe() {
@@ -137,12 +179,13 @@ async function payWithStripe() {
   payingWithStripe.value = true
   stripePaymentError.value = ''
 
+  stripeRedirectError.value = ''
   const stripe = await stripePromise
 
   // redirect: 'if_required' evita salir de la SPA cuando el pago se puede
   // confirmar sin pasos adicionales (p. ej. 3D Secure). El estado final del
   // pago y del articulo los actualiza el webhook de /v1/payments/webhook.
-  const { error } = await stripe.confirmPayment({
+  const { error, paymentIntent } = await stripe.confirmPayment({
     elements: stripeElements.value,
     confirmParams: {
       return_url: window.location.href,
@@ -150,12 +193,19 @@ async function payWithStripe() {
     redirect: 'if_required',
   })
 
+  payingWithStripe.value = false
+
+  // Tarjeta rechazada, datos incompletos... el formulario sigue montado y el
+  // comprador puede reintentar con el mismo PaymentIntent
   if (error) {
     stripePaymentError.value = error.message
-    payingWithStripe.value = false
     return
   }
 
+  paymentResult.value = paymentIntent?.status === 'succeeded' ? 'succeeded' : 'processing'
+}
+
+function goHome() {
   router.push({ name: 'home' })
 }
 
@@ -204,6 +254,16 @@ async function confirm() {
     }
 
     const data = await res.json()
+    if (!data.clientSecret) {
+      confirmError.value = 'El backend no devolvio el clientSecret de Stripe'
+      return
+    }
+    if (!(await stripePromise)) {
+      confirmError.value = 'Stripe no esta configurado (falta VITE_STRIPE_PUBLIC_KEY)'
+      return
+    }
+    paymentAmount.value = data.amount
+    paymentCurrency.value = data.currency
     clientSecret.value = data.clientSecret
     await mountPaymentElement()
   } catch (e) {
@@ -332,10 +392,6 @@ watch(paymentMethod, async (value) => {
             {{ buyerError }}
           </p>
 
-          <p v-if="stripeRedirectError" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-            {{ stripeRedirectError }}
-          </p>
-
           <dl v-else class="mt-2 space-y-1 text-sm text-slate-600">
             <div class="flex justify-between gap-4">
               <dt class="text-slate-500">Email</dt>
@@ -360,7 +416,32 @@ watch(paymentMethod, async (value) => {
           </dl>
         </div>
 
+        <div
+          v-if="paymentResult"
+          class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 text-center"
+        >
+          <h2 class="text-lg font-semibold text-slate-900">
+            {{ paymentResult === 'succeeded' ? 'Pago realizado' : 'Pago en proceso' }}
+          </h2>
+          <p class="mt-2 text-sm text-slate-500">
+            {{
+              paymentResult === 'succeeded'
+                ? 'Hemos recibido tu pago. El articulo quedara marcado como comprado en unos segundos.'
+                : 'Tu banco esta procesando el pago. Te avisaremos cuando se confirme.'
+            }}
+          </p>
+          <button
+            type="button"
+            class="mt-4 w-full rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white
+                   transition hover:bg-slate-800"
+            @click="goHome"
+          >
+            Volver al inicio
+          </button>
+        </div>
+
         <form
+          v-else
           class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-5"
           @submit.prevent="confirm"
         >
@@ -423,7 +504,25 @@ watch(paymentMethod, async (value) => {
           </div>
 
           <div v-else-if="clientSecret">
+            <p
+              v-if="stripeRedirectError"
+              class="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+            >
+              {{ stripeRedirectError }}
+            </p>
+
+            <div
+              v-if="paymentAmount != null"
+              class="mb-4 flex justify-between text-sm font-medium text-slate-700"
+            >
+              <span>Total</span>
+              <span>{{ formatAmount(paymentAmount, paymentCurrency) }}</span>
+            </div>
+
             <div ref="paymentElementContainer"></div>
+            <p v-if="!paymentElementReady && !stripePaymentError" class="text-sm text-slate-500">
+              Cargando formulario de pago...
+            </p>
 
             <p
               v-if="stripePaymentError"
@@ -439,7 +538,11 @@ watch(paymentMethod, async (value) => {
                      transition hover:bg-slate-800 disabled:opacity-50"
               @click="payWithStripe"
             >
-              {{ payingWithStripe ? 'Pagando...' : 'Pagar' }}
+              {{
+                payingWithStripe
+                  ? 'Pagando...'
+                  : `Pagar ${formatAmount(paymentAmount, paymentCurrency)}`.trim()
+              }}
             </button>
           </div>
 
@@ -455,8 +558,9 @@ watch(paymentMethod, async (value) => {
             </button>
             <button
               type="button"
+              :disabled="payingWithStripe"
               class="flex-1 rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-600
-                     border border-slate-200 transition hover:bg-slate-50"
+                     border border-slate-200 transition hover:bg-slate-50 disabled:opacity-50"
               @click="cancel"
             >
               Cancelar

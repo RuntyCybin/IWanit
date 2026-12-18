@@ -29,7 +29,15 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
-  const isLoggedIn = !!localStorage.getItem('token')
+  // Safari throws SecurityError instead of returning null when storage is
+  // blocked (e.g. "Block all cookies"); treat that the same as logged out
+  // rather than letting it crash the navigation guard.
+  let isLoggedIn = false
+  try {
+    isLoggedIn = !!localStorage.getItem('token')
+  } catch {
+    isLoggedIn = false
+  }
 
   if (to.name !== 'login' && !isLoggedIn) {
     return { name: 'login' }
