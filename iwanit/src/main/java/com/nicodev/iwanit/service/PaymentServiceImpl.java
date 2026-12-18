@@ -3,6 +3,7 @@ package com.nicodev.iwanit.service;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,8 +34,10 @@ import com.nicodev.iwanit.repository.PaymentRepository;
 import com.nicodev.iwanit.security.AuthenticatedUser;
 import com.nicodev.iwanit.security.StripeWebhookVerifier;
 import com.stripe.StripeClient;
+import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
+import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.PaymentIntent;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.PaymentIntentCreateParams;
@@ -109,9 +112,11 @@ public class PaymentServiceImpl implements PaymentService {
             .setEnabled(true)
             .build())
         .build();
-    // A retried request for the same payment doesn't create a second PaymentIntent
+    // A retried request for the same payment doesn't create a second PaymentIntent.
+    // The UUID keeps the key unique if payment ids are reused (e.g. after a
+    // database reset), Stripe remembers keys for 24 hours
     RequestOptions options = RequestOptions.builder()
-        .setIdempotencyKey("payment-" + payment.getId())
+        .setIdempotencyKey("payment-" + payment.getId() + "-" + UUID.randomUUID())
         .build();
 
     try {
@@ -154,7 +159,8 @@ public class PaymentServiceImpl implements PaymentService {
 
   /**
    * Stripe confirms the result of a payment. Stripe can send the same event
-   * more than once, so only PENDING payments are updated.
+   * more than once and the buyer can retry a failed PaymentIntent, so any
+   * status can change except COMPLETED, which is final.
    */
   @Override
   @Transactional
@@ -164,6 +170,7 @@ public class PaymentServiceImpl implements PaymentService {
     StatusPayment status = switch (event.getType()) {
       case "payment_intent.succeeded" -> StatusPayment.COMPLETED;
       case "payment_intent.payment_failed" -> StatusPayment.FAILED;
+      case "payment_intent.canceled" -> StatusPayment.CANCELED;
       default -> null;
     };
     // Other event types are acknowledged without doing anything
@@ -171,13 +178,20 @@ public class PaymentServiceImpl implements PaymentService {
       return;
     }
 
-    // Empty when the event API version doesn't match the one of the SDK
-    PaymentIntent paymentIntent = (PaymentIntent) event.getDataObjectDeserializer().getObject()
-        .orElseThrow(() -> new IllegalStateException("Stripe event " + event.getId() + " could not be read"));
+    // getObject() is empty when the event API version doesn't match the one of
+    // the SDK. Only the PaymentIntent id is used, which is the same in every
+    // version, so it's read anyway instead of failing and making Stripe retry
+    EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
+    PaymentIntent paymentIntent = (PaymentIntent) deserializer.getObject()
+        .orElseGet(() -> {
+          logger.warn("Stripe event {} has API version {}, reading it anyway", event.getId(),
+              event.getApiVersion());
+          return readUnsafe(deserializer, event.getId());
+        });
 
     paymentRepository.findByProviderPaymentId(paymentIntent.getId())
         .ifPresentOrElse(payment -> {
-          if (payment.getStatus() != StatusPayment.PENDING) {
+          if (payment.getStatus() == StatusPayment.COMPLETED || payment.getStatus() == status) {
             return;
           }
           payment.setStatus(status);
@@ -185,6 +199,14 @@ public class PaymentServiceImpl implements PaymentService {
             markArticleAsBought(payment.getOffer());
           }
         }, () -> logger.warn("No payment found for Stripe PaymentIntent {}", paymentIntent.getId()));
+  }
+
+  private PaymentIntent readUnsafe(EventDataObjectDeserializer deserializer, String eventId) {
+    try {
+      return (PaymentIntent) deserializer.deserializeUnsafe();
+    } catch (EventDataObjectDeserializationException e) {
+      throw new IllegalStateException("Stripe event " + eventId + " could not be read", e);
+    }
   }
 
   /**
