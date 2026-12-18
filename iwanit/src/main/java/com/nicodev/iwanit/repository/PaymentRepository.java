@@ -16,4 +16,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
   Optional<Payment> findByProviderPaymentId(String providerPaymentId);
 
+  Optional<Payment> findFirstByOfferIdAndBuyerIdAndStatusInOrderByCreatedAtDesc(Long offerId, Long buyerId,
+      List<StatusPayment> statuses);
+
 }

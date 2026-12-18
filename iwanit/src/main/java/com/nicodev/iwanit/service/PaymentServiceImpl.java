@@ -3,6 +3,8 @@ package com.nicodev.iwanit.service;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -59,10 +61,15 @@ public class PaymentServiceImpl implements PaymentService {
   private final StripeClient stripeClient;
   private final Logger logger = LoggerFactory.getLogger(PaymentServiceImpl.class);
 
+  // PaymentIntent statuses where Stripe is still waiting for the buyer to pay
+  private static final Set<String> REUSABLE_INTENT_STATUSES = Set.of(
+      "requires_payment_method", "requires_confirmation", "requires_action");
+
   /**
    * The buyer of an article pays the offer they accepted for it.
-   * A new payment is created for every attempt, so a buyer can retry after a
-   * failed one, but an offer can only have one completed payment.
+   * An open payment of the buyer for the offer is reused, so the offer only
+   * has one PaymentIntent that can be paid and it can't be charged twice. A
+   * new one is only created when there is none that can still be paid.
    */
   @Override
   @Transactional
@@ -89,11 +96,46 @@ public class PaymentServiceImpl implements PaymentService {
       throw new ArticleNotAvailableException(article.getId());
     }
 
+    Optional<PaymentResponseDto> reused = reuseOpenPayment(offer, buyer, paymentRequestDto);
+    if (reused.isPresent()) {
+      return reused.get();
+    }
+
     Payment payment = paymentRepository.save(new Payment(paymentRequestDto.paymentMethod(), buyer, offer));
     PaymentIntent paymentIntent = createStripePaymentIntent(payment);
     payment.setProviderPaymentId(paymentIntent.getId());
 
     return paymentMapper.mapPaymentToResponseDto(payment, paymentIntent.getClientSecret());
+  }
+
+  /**
+   * Returns the last PENDING or FAILED payment of the buyer for the offer if
+   * its PaymentIntent can still be paid. Several tabs or a buyer coming back
+   * later get the same PaymentIntent instead of a new one each time.
+   */
+  private Optional<PaymentResponseDto> reuseOpenPayment(Offer offer, Buyer buyer,
+      PaymentRequestDto paymentRequestDto) {
+    Optional<Payment> open = paymentRepository.findFirstByOfferIdAndBuyerIdAndStatusInOrderByCreatedAtDesc(
+        offer.getId(), buyer.getId(), List.of(StatusPayment.PENDING, StatusPayment.FAILED));
+    if (open.isEmpty() || open.get().getProviderPaymentId() == null) {
+      return Optional.empty();
+    }
+
+    Payment payment = open.get();
+    PaymentIntent paymentIntent;
+    try {
+      paymentIntent = stripeClient.v1().paymentIntents().retrieve(payment.getProviderPaymentId());
+    } catch (StripeException e) {
+      throw new PaymentGatewayException("Stripe could not retrieve the payment " + payment.getId(), e);
+    }
+    if (!REUSABLE_INTENT_STATUSES.contains(paymentIntent.getStatus())) {
+      return Optional.empty();
+    }
+
+    // A new attempt on a failed payment, the webhook sets the final status
+    payment.setStatus(StatusPayment.PENDING);
+    payment.setPaymentMethod(paymentRequestDto.paymentMethod());
+    return Optional.of(paymentMapper.mapPaymentToResponseDto(payment, paymentIntent.getClientSecret()));
   }
 
   /**
