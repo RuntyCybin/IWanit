@@ -98,11 +98,13 @@ function buy(acceptedOffer) {
                 <td class="px-4 py-3 text-right">
                   <button
                     type="button"
+                    :disabled="acceptedOffer.isPaid"
                     class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white
-                           transition hover:bg-slate-800"
+                           transition hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed
+                           disabled:hover:bg-slate-900"
                     @click="buy(acceptedOffer)"
                   >
-                    Comprar
+                    {{ acceptedOffer.isPaid ? 'Comprado' : 'Comprar' }}
                   </button>
                 </td>
               </tr>

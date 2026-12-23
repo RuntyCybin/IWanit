@@ -98,7 +98,6 @@ public class AcceptedOfferServiceImpl implements AcceptedOfferService {
   }
 
   /**
-   * (non-Javadoc)
    * Retrieve all accepted offers shown in /accepted-offers and
    * made by a buyer identified by its ID.
    * 
@@ -115,7 +114,7 @@ public class AcceptedOfferServiceImpl implements AcceptedOfferService {
       throw new AccessDeniedException("Buyers can only list their own accepted offers");
     }
 
-    return acceptedOfferRepository.findAllByArticleBuyerIdOrderByAcceptedAtDesc(buyerId).stream()
+    return acceptedOfferRepository.findAllByBuyerId(buyerId).stream()
         .map(acceptedOfferMapper::mapAcceptedOfferToResponseDto)
         .toList();
   }
