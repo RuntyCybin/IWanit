@@ -9,8 +9,12 @@ import com.nicodev.iwanit.model.dto.PaymentResponseDto;
 public class PaymentMapper {
 
   public PaymentResponseDto mapPaymentToResponseDto(Payment payment) {
+    return mapPaymentToResponseDto(payment, null);
+  }
+
+  public PaymentResponseDto mapPaymentToResponseDto(Payment payment, String clientSecret) {
     return new PaymentResponseDto(payment.getId(), payment.getBuyer().getId(), payment.getOffer().getId(),
         payment.getPaymentMethod(), payment.getStatus(), payment.getAmount(), payment.getCurrency(),
-        payment.getCreatedAt());
+        payment.getCreatedAt(), clientSecret);
   }
 }

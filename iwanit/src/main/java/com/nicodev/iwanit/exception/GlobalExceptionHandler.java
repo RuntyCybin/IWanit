@@ -198,6 +198,19 @@ public class GlobalExceptionHandler {
   }
 
   /**
+   * Handles PaymentGatewayException and returns a 502 Bad Gateway response.
+   * Exception is thrown when Stripe rejects or can't process a request, the
+   * Stripe error is logged but not returned to the client.
+   */
+  @ExceptionHandler(PaymentGatewayException.class)
+  public ResponseEntity<String> handlePaymentGatewayException(PaymentGatewayException ex) {
+    log.error(ex.getMessage(), ex);
+    return ResponseEntity
+        .status(HttpStatus.BAD_GATEWAY)
+        .body("The payment could not be started, try again later");
+  }
+
+  /**
    * Handles IllegalArgumentException and returns a 400 Bad Request response.
    * Exception is thrown when a request is not valid for the current state, e.g.
    * changing the article or the seller of an offer.

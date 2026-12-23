@@ -33,7 +33,6 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:-pVOJEjRLoScmU4pRKHJugioAu2ffsNz6etSYWHtkOY4}
       STRIPE_API_KEY: ${STRIPE_API_KEY}
-      STRIPE_PUBLIC_KEY: ${STRIPE_PUBLIC_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       SERVER_PORT: 8080
       # Reemplazamos Ollama por la API de Gemini
@@ -45,6 +44,8 @@ services:
     build:
       context: ./iwanit_front
       dockerfile: Dockerfile
+      args:
+        VITE_STRIPE_PUBLIC_KEY: ${STRIPE_PUBLIC_KEY}
     container_name: iwanit-front
     restart: unless-stopped
     depends_on:

@@ -28,7 +28,7 @@ public class Article {
 
   @Column(name = "name", nullable = false)
   private String name;
-  @Column(name = "description", nullable = false)
+  @Column(name = "description", nullable = false, columnDefinition = "TEXT")
   private String description;
   @Column(name = "price", nullable = false, precision = 10, scale = 2)
   private BigDecimal price;

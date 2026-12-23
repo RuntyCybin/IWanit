@@ -41,7 +41,7 @@ public class AcceptedOfferServiceImpl implements AcceptedOfferService {
   private final AuthenticatedUser authenticatedUser;
 
   /**
-   * The buyer who owns the article accepts one of its offers.
+   * The buyer who owns the desired article accepts one of its offers.
    * The offer goes to ACCEPTED, the article to BOUGHT and the rest of the
    * pending offers of the article to REJECTED. An article can only have one
    * accepted offer.
@@ -97,6 +97,12 @@ public class AcceptedOfferServiceImpl implements AcceptedOfferService {
     return acceptedOfferMapper.mapAcceptedOfferToResponseDto(acceptedOffer);
   }
 
+  /**
+   * Retrieve all accepted offers shown in /accepted-offers and
+   * made by a buyer identified by its ID.
+   * 
+   * @see AcceptedOfferService#getAcceptedOfferByBuyer(java.lang.Long)
+   */
   @Override
   public List<AcceptedOfferResponseDto> getAcceptedOfferByBuyer(Long buyerId) {
     Objects.requireNonNull(buyerId, "Buyer ID must not be null");
@@ -108,7 +114,7 @@ public class AcceptedOfferServiceImpl implements AcceptedOfferService {
       throw new AccessDeniedException("Buyers can only list their own accepted offers");
     }
 
-    return acceptedOfferRepository.findAllByArticleBuyerIdOrderByAcceptedAtDesc(buyerId).stream()
+    return acceptedOfferRepository.findAllByBuyerId(buyerId).stream()
         .map(acceptedOfferMapper::mapAcceptedOfferToResponseDto)
         .toList();
   }

@@ -14,6 +14,9 @@ public record PaymentResponseDto(
     StatusPayment status,
     BigDecimal amount,
     String currency,
-    LocalDateTime createdAt) {
+    LocalDateTime createdAt,
+    // Only returned when the payment is created, the front end needs it to
+    // confirm the payment with Stripe.js
+    String clientSecret) {
 
 }
