@@ -1,7 +1,6 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: iwanit-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
@@ -10,8 +9,6 @@ services:
     volumes:
       - iwanit-db-data:/var/lib/postgresql/data
       - ./docker/init-db:/docker-entrypoint-initdb.d:ro
-    ports:
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
       interval: 5s
@@ -22,7 +19,6 @@ services:
     build:
       context: ./iwanit
       dockerfile: Dockerfile
-    container_name: iwanit-app
     restart: unless-stopped
     depends_on:
       db:
@@ -39,7 +35,6 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
     expose:
       - "8080"
-    networks: [default, dokploy-network]
 
   front:
     build:
@@ -47,7 +42,6 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_STRIPE_PUBLIC_KEY: ${STRIPE_PUBLIC_KEY}
-    container_name: iwanit-front
     restart: unless-stopped
     depends_on:
       - app
