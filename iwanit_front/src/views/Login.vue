@@ -129,7 +129,6 @@ async function submit() {
           >
             <option value="BUYER">BUYER</option>
             <option value="SELLER">SELLER</option>
-            <option value="ADMIN">ADMIN</option>
           </select>
         </div>
 
