@@ -37,8 +37,11 @@ async function submit() {
 
     if (!res.ok) {
       const message = await res.text()
+      
       if (mode.value === 'login' && res.status === 401) {
         error.value = message.trim().replace(/^"(.*)"$/, '$1') || 'Invalid username or password'
+      } else if (mode.value === 'register' && res.status === 409) {
+        error.value = message.trim().replace(/^"(.*)"$/, '$1') || 'Username already exists'
       } else {
         error.value = `La API respondio ${res.status} ${message}`
       }
