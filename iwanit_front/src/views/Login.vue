@@ -37,7 +37,11 @@ async function submit() {
 
     if (!res.ok) {
       const message = await res.text()
-      error.value = `La API respondio ${res.status} ${message}`
+      if (mode.value === 'login' && res.status === 401) {
+        error.value = message.trim().replace(/^"(.*)"$/, '$1') || 'Invalid username or password'
+      } else {
+        error.value = `La API respondio ${res.status} ${message}`
+      }
       return
     }
 
